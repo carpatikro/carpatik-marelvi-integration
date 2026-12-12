@@ -33,6 +33,23 @@ export type MatchedVariant = {
 
 let cachedToken: { value: string; expiresAt: number } | null = null;
 
+async function shopifyFetch(url: string, init: RequestInit, stage: "TOKEN" | "GRAPHQL"): Promise<Response> {
+  try { return await fetch(url,{...init,signal:AbortSignal.timeout(20_000)}); }
+  catch(error) {
+    const name=error instanceof Error ? error.name : "";
+    throw new Error(`SHOPIFY_${stage}_${name === "TimeoutError" || name === "AbortError" ? "TIMEOUT" : "NETWORK_ERROR"}`);
+  }
+}
+
+async function shopifyJson<T>(response: Response, stage: "TOKEN" | "GRAPHQL"): Promise<T> {
+  try {return await response.json() as T;}
+  catch(error) {
+    const name=error instanceof Error ? error.name : "";
+    const kind=name === "TimeoutError" || name === "AbortError" ? "TIMEOUT" : name === "SyntaxError" ? "INVALID_RESPONSE" : "NETWORK_ERROR";
+    throw new Error(`SHOPIFY_${stage}_${kind}`);
+  }
+}
+
 function required(name: string, value: string | undefined): string {
   if (!value) throw new Error(`MISSING_${name}`);
   return value;
@@ -43,14 +60,14 @@ async function getAccessToken(): Promise<string> {
   if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.value;
   const clientId = required("SHOPIFY_CLIENT_ID", process.env.SHOPIFY_CLIENT_ID);
   const clientSecret = required("SHOPIFY_CLIENT_SECRET", process.env.SHOPIFY_CLIENT_SECRET);
-  const response = await fetch(accessTokenUrl, {
+  const response = await shopifyFetch(accessTokenUrl, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, grant_type: "client_credentials" }),
     cache: "no-store",
-  });
+  }, "TOKEN");
   if (!response.ok) throw new Error(`SHOPIFY_TOKEN_HTTP_${response.status}`);
-  const data = await response.json() as { access_token?: string; expires_in?: number };
+  const data = await shopifyJson<{ access_token?: string; expires_in?: number }>(response,"TOKEN");
   if (!data.access_token) throw new Error("SHOPIFY_TOKEN_MISSING");
   cachedToken = { value: data.access_token, expiresAt: Date.now() + (data.expires_in ?? 86399) * 1000 };
   return data.access_token;
@@ -60,15 +77,15 @@ async function graphql<T>(query: string, variables: Record<string, unknown>): Pr
   const token = await getAccessToken();
   let lastStatus = 0;
   for (let attempt = 0; attempt < 4; attempt += 1) {
-    const response = await fetch(graphqlUrl, {
+    const response = await shopifyFetch(graphqlUrl, {
       method: "POST",
       headers: { "content-type": "application/json", "x-shopify-access-token": token },
       body: JSON.stringify({ query, variables }),
       cache: "no-store",
-    });
+    }, "GRAPHQL");
     lastStatus = response.status;
     if (response.ok) {
-      const body = await response.json() as { data?: T; errors?: unknown[] };
+      const body = await shopifyJson<{ data?: T; errors?: unknown[] }>(response,"GRAPHQL");
       if (body.errors?.length) throw new Error("SHOPIFY_GRAPHQL_ERROR");
       if (!body.data) throw new Error("SHOPIFY_GRAPHQL_NO_DATA");
       return body.data;
