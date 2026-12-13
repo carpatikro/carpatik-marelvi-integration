@@ -44,6 +44,8 @@ Incident verified on 2026-12-12: both connection types reached the same database
 
 ## Local checks
 
+Production activation on 2026-12-13: the merchant selected **Bucharest** and `MARELVI_STOCK_SOURCE=bucuresti` is configured. PR #3 is merged and deployed. A real live invocation at 11:27:39 UTC processed 1,000 variants in 10 batches, matched 55, and applied 7 price updates and 7 stock updates. The current feed had 7,107 valid entries and 387 quarantined availability errors. The result is partial; rejected products keep prior values and the cursor continues on the established schedule. This activation supersedes the pending-choice note in the historical diagnosis above.
+
 ```sh
 npm test
 npm run build
