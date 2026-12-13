@@ -26,6 +26,7 @@ async function handle(request: Request) {
     const result = await runMarelviSync();
     console.info("Marelvi sync summary", {
       status: result.status,
+      ...(result.validationRejectedCount ? {ok:false,totalErrors:result.validationRejectedCount,errorCode:"MARELVI_FEED_PARTIAL_INVALID"} : {}),
       dryRun: result.dryRun,
       durationMs: Date.now() - startedAt,
       skippedLock: result.status === "busy",

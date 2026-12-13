@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import ts from 'typescript';
 import test from 'node:test';
 const source = fs.readFileSync(new URL('../app/api/cron/marelvi-sync/route.ts', import.meta.url), 'utf8');
-const javascript = ts.transpile(source.replace(/^import .*;\n/gm, '').replace(/export /g, ''), {target: ts.ScriptTarget.ES2022});
+const javascript = ts.transpile(source.replace(/^import [^\r\n]*;\r?\n/gm, '').replace(/export /g, ''), {target: ts.ScriptTarget.ES2022});
 
 async function scenario(result: any, failure?: string | null, authorization = 'Bearer synthetic-only') {
   const logs: any[] = [];
@@ -35,6 +35,10 @@ test('logs only safe sync summary without changing handler behavior', async () =
   assert.equal(completed.logs[0][1].cycleComplete, false);
   assert.equal(Object.keys(completed.logs[0][1]).length, 18);
   assert.equal(completed.logs[0][1].skippedLock, false);
+  const partial=await scenario({...result,status:'partial',validationRejectedCount:2,validationIssues:{MARELVI_FEED_UNKNOWN_AVAILABILITY:2}});
+  assert.equal(partial.logs[0][1].ok,false);
+  assert.equal(partial.logs[0][1].totalErrors,2);
+  assert.equal(partial.logs[0][1].errorCode,'MARELVI_FEED_PARTIAL_INVALID');
   assert.ok(completed.logs[0][1].durationMs >= 0);
   const busy = await scenario({status: 'busy', dryRun: true});
   assert.equal(busy.response.status, 409);

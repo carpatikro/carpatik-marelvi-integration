@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { prisma } from "@/app/db.server";
-import { parseMarelviFeed, type MarelviProduct } from "@/lib/marelvi";
+import { safeErrorCode } from "@/lib/error-code";
+import { configuredStockSource, parseMarelviFeedWithQuarantine, type FeedValidation, type MarelviProduct } from "@/lib/marelvi";
 import { findMarelviLocation, findMarelviShopifyBatch, writeShopifyUpdates } from "@/lib/shopify.server";
 
 const BATCH_SIZE = Math.min(Math.max(Number(process.env.MARELVI_BATCH_SIZE || 100), 25), 100);
@@ -9,11 +10,6 @@ function required(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error(`MISSING_${name}`);
   return value;
-}
-
-function safeErrorCode(error: unknown): string {
-  const raw = error instanceof Error ? error.message : "INTERNAL_ERROR";
-  return /^[A-Z0-9_]+$/.test(raw) ? raw : "INTERNAL_ERROR";
 }
 
 function validateFeedUrl(): string {
@@ -26,7 +22,7 @@ function validateFeedUrl(): string {
   return url.toString();
 }
 
-async function fetchFeed(): Promise<MarelviProduct[]> {
+export async function fetchFeed(): Promise<FeedValidation> {
   const url = validateFeedUrl();
   let body = "";
   let contentType = "";
@@ -62,7 +58,7 @@ async function fetchFeed(): Promise<MarelviProduct[]> {
   if (!contentType.toLowerCase().includes("json") && !body.trimStart().startsWith("{")) {
     throw new Error("MARELVI_FEED_NOT_JSON");
   }
-  return parseMarelviFeed(json);
+  return parseMarelviFeedWithQuarantine(json,configuredStockSource(process.env.MARELVI_STOCK_SOURCE));
 }
 
 function mapForSnapshot(product: MarelviProduct) {
@@ -82,7 +78,9 @@ function mapForSnapshot(product: MarelviProduct) {
 }
 
 export type MarelviSyncResult = {
-  status: "dry_run" | "completed" | "busy";
+  status: "dry_run" | "completed" | "partial" | "busy";
+  validationRejectedCount?: number;
+  validationIssues?: Record<string,number>;
   dryRun: boolean;
   runId?: string;
   feedCount?: number;
@@ -105,6 +103,11 @@ export type MarelviSyncResult = {
 };
 
 export async function runMarelviSync(): Promise<MarelviSyncResult> {
+  try { return await executeMarelviSync(); }
+  catch (error) { throw new Error(safeErrorCode(error)); }
+}
+
+async function executeMarelviSync(): Promise<MarelviSyncResult> {
   const token = randomUUID();
   const stateId = "primary";
   const now = new Date();
@@ -126,7 +129,8 @@ export async function runMarelviSync(): Promise<MarelviSyncResult> {
   try {
     const dryRun = process.env.MARELVI_LIVE_SYNC_ENABLED !== "true";
     runId = (await prisma.marelviSyncRun.create({ data: { dryRun }, select: { id: true } })).id;
-    const feed = await fetchFeed();
+    const validation = await fetchFeed();
+    const feed = validation.products;
     await prisma.marelviSyncRun.update({ where: { id: runId }, data: { feedCount: feed.length } });
     const state = await prisma.marelviSyncState.findUniqueOrThrow({ where: { id: stateId } });
     const location = await findMarelviLocation();
@@ -263,7 +267,8 @@ export async function runMarelviSync(): Promise<MarelviSyncResult> {
     await prisma.marelviSyncRun.update({
       where: { id: runId },
       data: {
-        status: dryRun ? "dry_run" : "completed",
+        status: validation.rejectedCount ? "partial" : dryRun ? "dry_run" : "completed",
+        errorCode: validation.rejectedCount ? "MARELVI_FEED_PARTIAL_INVALID" : null,
         completedAt: new Date(),
         processedCount,
         matchedCount,
@@ -275,6 +280,8 @@ export async function runMarelviSync(): Promise<MarelviSyncResult> {
         stockUpdated,
         skippedCount: unmatchedCount + ambiguousCount + stockSkipped,
         details: {
+          validationRejectedCount: validation.rejectedCount,
+          validationIssues: validation.issues,
           batches: batchDetails,
           unmatchedLocationSkuCount,
           identityMismatchCount,
@@ -288,7 +295,9 @@ export async function runMarelviSync(): Promise<MarelviSyncResult> {
     });
 
     return {
-      status: dryRun ? "dry_run" : "completed",
+      status: validation.rejectedCount ? "partial" : dryRun ? "dry_run" : "completed",
+      validationRejectedCount: validation.rejectedCount,
+      validationIssues: validation.issues,
       dryRun,
       runId,
       feedCount: feed.length,
