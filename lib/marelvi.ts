@@ -1,4 +1,4 @@
-export type MarelviAvailability = "In stoc" | "Stoc limitat" | "La comanda" | "Comanda speciala";
+export type MarelviAvailability = "In stoc" | "Stoc limitat" | "La comanda" | "Comanda speciala" | "In curs de aprovizionare";
 export type MarelviStockSource = "bucuresti" | "deva" | "radauti";
 
 export function configuredStockSource(value: string | undefined): MarelviStockSource | undefined {
@@ -31,6 +31,7 @@ const STOCK_BY_AVAILABILITY: Record<MarelviAvailability, 0 | 5 | 10> = {
   "Stoc limitat": 5,
   "La comanda": 0,
   "Comanda speciala": 0,
+  "In curs de aprovizionare": 0,
 };
 
 function money(value: number): number {

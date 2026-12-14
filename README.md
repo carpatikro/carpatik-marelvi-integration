@@ -9,7 +9,7 @@ Standalone scheduled integration for Marelvi → Shopify Carpatik (`veprzg-ph.my
 - Shopify variants at the Marelvi location whose SKU is absent from the feed are counted for visibility but left unchanged. Supplier feed items without a matching eligible Shopify variant are also left unchanged.
 - Selling price is Marelvi `pret_net` × 1.20. The B2B `pret_net` shown for AH611 already includes VAT and green fee, so neither is added again. AH611: 214.55 × 1.20 = 257.46 lei.
 - Artificial compare-at price is 10% above calculated selling price.
-- Availability mapping: `In stoc` → 10; `Stoc limitat` → 5; `La comanda` / `Comanda speciala` → 0.
+- Availability mapping: `In stoc` → 10; `Stoc limitat` → 5; `La comanda` / `Comanda speciala` / `In curs de aprovizionare` → 0. The last label was verified in the București feed on 2026-12-14; incoming supply is not currently available inventory. Blank/unknown labels remain quarantined.
 - Inventory is queried and written only at the existing `Rudeni Marelvi depozit` location. Products without an active level there are not eligible for either price or stock updates; untracked items are skipped for stock. The sync does not change tracking or activate inventory.
 - Missing Marelvi items never cause Shopify stock to be set to zero. Product status and other locations are not changed.
 - Invalid feed entries (including empty or unknown availability) are quarantined. Every occurrence of a duplicate SKU is excluded. Valid entries continue through the existing identity checks; rejected products keep their previous Shopify values. Empty feeds, invalid envelopes and feeds without valid products abort the run.

@@ -24,6 +24,7 @@ test("mapează toate valorile de disponibilitate Marelvi", () => {
   assert.equal(stockFromAvailability("Stoc limitat"), 5);
   assert.equal(stockFromAvailability("La comanda"), 0);
   assert.equal(stockFromAvailability("Comanda speciala"), 0);
+  assert.equal(stockFromAvailability("In curs de aprovizionare"), 0);
 });
 
 test("respinge statusurile necunoscute și produsele fără preț valid", () => {
@@ -46,6 +47,14 @@ test("disponibilitatea goală este izolată fără a opri produsele valide sau a
   assert.equal(result.rejectedCount,1);
   assert.deepEqual(result.issues,{MARELVI_FEED_UNKNOWN_AVAILABILITY:1});
   assert.ok(!JSON.stringify(result.issues).includes("INVALID"));
+});
+
+test("recunoaște aprovizionarea București fără a folosi stocul altui depozit",()=>{
+  const row={...base,disponibilitate_stoc_bucuresti:"In curs de aprovizionare",disponibilitate_stoc_deva:"In stoc"};
+  const result=parseMarelviFeedWithQuarantine({rss:{channel:{item:[row]}}},"bucuresti");
+  assert.equal(result.rejectedCount,0);
+  assert.equal(result.products[0].stock,0);
+  assert.equal(result.products[0].availability,"In curs de aprovizionare");
 });
 test("identitățile duplicate sunt excluse integral, indiferent de ordinea feedului",()=>{
   const invalid={...base,pret_net:"999"};
