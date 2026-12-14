@@ -35,10 +35,13 @@ test('logs only safe sync summary without changing handler behavior', async () =
   assert.equal(completed.logs[0][1].cycleComplete, false);
   assert.equal(Object.keys(completed.logs[0][1]).length, 18);
   assert.equal(completed.logs[0][1].skippedLock, false);
-  const partial=await scenario({...result,status:'partial',validationRejectedCount:2,validationIssues:{MARELVI_FEED_UNKNOWN_AVAILABILITY:2}});
+  const partial=await scenario({...result,status:'partial',validationRejectedCount:2,validationIssues:{MARELVI_FEED_UNKNOWN_AVAILABILITY:2,MARELVI_FEED_INVALID_AMOUNT:-1,DO_NOT_LOG:20}});
   assert.equal(partial.logs[0][1].ok,false);
   assert.equal(partial.logs[0][1].totalErrors,2);
   assert.equal(partial.logs[0][1].errorCode,'MARELVI_FEED_PARTIAL_INVALID');
+  assert.equal(partial.logs[0][1].validationIssues.MARELVI_FEED_UNKNOWN_AVAILABILITY,2);
+  assert.equal(Object.keys(partial.logs[0][1].validationIssues).length,1);
+  assert.ok(!JSON.stringify(partial.logs).includes('DO_NOT_LOG'));
   assert.ok(completed.logs[0][1].durationMs >= 0);
   const busy = await scenario({status: 'busy', dryRun: true});
   assert.equal(busy.response.status, 409);

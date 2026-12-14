@@ -26,7 +26,16 @@ async function handle(request: Request) {
     const result = await runMarelviSync();
     console.info("Marelvi sync summary", {
       status: result.status,
-      ...(result.validationRejectedCount ? {ok:false,totalErrors:result.validationRejectedCount,errorCode:"MARELVI_FEED_PARTIAL_INVALID"} : {}),
+      ...(result.validationRejectedCount ? {
+        ok:false,totalErrors:result.validationRejectedCount,errorCode:"MARELVI_FEED_PARTIAL_INVALID",
+        validationIssues: Object.fromEntries([
+          "MARELVI_FEED_UNKNOWN_AVAILABILITY", "MARELVI_FEED_INVALID_AMOUNT",
+          "MARELVI_FEED_MISSING_SKU", "MARELVI_FEED_INVALID_STRUCTURE", "MARELVI_FEED_DUPLICATE_SKU",
+        ].flatMap(code => {
+          const count = result.validationIssues?.[code];
+          return Number.isSafeInteger(count) && count! > 0 ? [[code, count]] : [];
+        })),
+      } : {}),
       dryRun: result.dryRun,
       durationMs: Date.now() - startedAt,
       skippedLock: result.status === "busy",
