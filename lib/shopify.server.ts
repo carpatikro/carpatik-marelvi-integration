@@ -13,7 +13,7 @@ type ShopifyVariant = {
   barcode: string | null;
   price: string;
   compareAtPrice: string | null;
-  product: { id: string };
+  product: { id: string; title?: string };
   inventoryItem: {
     id: string;
     tracked: boolean;
@@ -29,6 +29,17 @@ export type MatchedVariant = {
   inventoryLevelActive: boolean;
   needsPriceSync?: boolean;
   needsStockSync?: boolean;
+};
+
+// Persist in the existing private run history, never in runtime logs or HTTP responses.
+export type MarelviIdentityIssue = {
+  reason: "missing_from_validated_feed" | "ean_mismatch";
+  sku: string;
+  variantId: string;
+  productId: string;
+  title: string;
+  shopifyEan: string | null;
+  feedEan: string | null;
 };
 
 let cachedToken: { value: string; expiresAt: number } | null = null;
@@ -119,7 +130,7 @@ export async function findVariantsBySku(products: MarelviProduct[], locationId: 
       `query MarelviVariants($search: String!, $locationId: ID!) {
         productVariants(first: 100, query: $search) {
           nodes {
-            id sku barcode price compareAtPrice product { id }
+            id sku barcode price compareAtPrice product { id title }
             inventoryItem {
               id tracked
               inventoryLevel(locationId: $locationId) {
@@ -171,6 +182,7 @@ export async function findMarelviShopifyBatch(
   unmatchedCount: number;
   unmatchedLocationSkuCount: number;
   identityMismatchCount: number;
+  identityIssues: MarelviIdentityIssue[];
   processedCount: number;
   nextCursor: string | null;
   cycleComplete: boolean;
@@ -182,6 +194,7 @@ export async function findMarelviShopifyBatch(
   let processedCount = 0;
   let unmatchedLocationSkuCount = 0;
   let identityMismatchCount = 0;
+  const identityIssues: MarelviIdentityIssue[] = [];
 
   // Shopify is the traversal source. A variant is eligible only when its SKU
   // exists in the Marelvi feed and it already has an inventory level at the
@@ -195,7 +208,7 @@ export async function findMarelviShopifyBatch(
         nodes: ShopifyVariant[];
       };
     }>(
-      "query MarelviShopifyFirst($first: Int!, $after: String, $locationId: ID!) { productVariants(first: $first, after: $after) { pageInfo { hasNextPage endCursor } nodes { id sku barcode price compareAtPrice product { id } inventoryItem { id tracked inventoryLevel(locationId: $locationId) { quantities(names: [\"available\"]) { name quantity } } } } } }",
+      "query MarelviShopifyFirst($first: Int!, $after: String, $locationId: ID!) { productVariants(first: $first, after: $after) { pageInfo { hasNextPage endCursor } nodes { id sku barcode price compareAtPrice product { id title } inventoryItem { id tracked inventoryLevel(locationId: $locationId) { quantities(names: [\"available\"]) { name quantity } } } } } }",
       { first, after: cursor, locationId },
     );
 
@@ -206,10 +219,16 @@ export async function findMarelviShopifyBatch(
       const supplier = feedBySku.get(sku);
       if (!supplier) {
         unmatchedLocationSkuCount += 1;
+        identityIssues.push({reason: "missing_from_validated_feed", sku,
+          variantId: variant.id, productId: variant.product.id,
+          title: variant.product.title || sku, shopifyEan: variant.barcode?.trim() || null, feedEan: null});
         continue;
       }
       if (supplier.ean && variant.barcode && supplier.ean.trim() !== variant.barcode.trim()) {
         identityMismatchCount += 1;
+        identityIssues.push({reason: "ean_mismatch", sku,
+          variantId: variant.id, productId: variant.product.id,
+          title: variant.product.title || sku, shopifyEan: variant.barcode.trim(), feedEan: supplier.ean.trim()});
         continue;
       }
       candidatesBySku.set(sku, variant);
@@ -247,6 +266,7 @@ export async function findMarelviShopifyBatch(
     unmatchedCount,
     unmatchedLocationSkuCount,
     identityMismatchCount,
+    identityIssues,
     processedCount,
     nextCursor: cursor,
     cycleComplete: !hasNextPage,

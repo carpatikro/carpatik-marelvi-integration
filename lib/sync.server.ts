@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { prisma } from "@/app/db.server";
 import { safeErrorCode } from "@/lib/error-code";
 import { configuredStockSource, parseMarelviFeedWithQuarantine, type FeedValidation, type MarelviProduct } from "@/lib/marelvi";
-import { findMarelviLocation, findMarelviShopifyBatch, writeShopifyUpdates } from "@/lib/shopify.server";
+import { findMarelviLocation, findMarelviShopifyBatch, writeShopifyUpdates, type MarelviIdentityIssue } from "@/lib/shopify.server";
 
 const BATCH_SIZE = Math.min(Math.max(Number(process.env.MARELVI_BATCH_SIZE || 100), 25), 100);
 
@@ -149,11 +149,13 @@ async function executeMarelviSync(): Promise<MarelviSyncResult> {
     let completedBatches = 0;
     let cycleComplete = false;
     const ambiguousSkus: string[] = [];
+    const identityIssues: MarelviIdentityIssue[] = [];
     const zeroPriceSkus = new Set<string>();
-    const batchDetails: Array<Record<string, number | boolean>> = [];
+    const batchDetails: Array<Record<string, number | boolean | string | null>> = [];
 
 
     for (let batchNo = 0; batchNo < maxBatches; batchNo += 1) {
+      const startCursor = cursor;
       const page = await findMarelviShopifyBatch(feed, cursor, location.id, BATCH_SIZE);
       completedBatches += 1;
       processedCount += page.processedCount;
@@ -162,6 +164,7 @@ async function executeMarelviSync(): Promise<MarelviSyncResult> {
       ambiguousCount += page.ambiguousSkus.length;
       unmatchedLocationSkuCount += page.unmatchedLocationSkuCount;
       identityMismatchCount += page.identityMismatchCount;
+      identityIssues.push(...page.identityIssues);
       ambiguousSkus.push(...page.ambiguousSkus);
       cursor = page.nextCursor;
       cycleComplete = page.cycleComplete;
@@ -246,6 +249,8 @@ async function executeMarelviSync(): Promise<MarelviSyncResult> {
 
       batchDetails.push({
         batch: completedBatches,
+        startCursor,
+        endCursor: page.nextCursor,
         processedCount: page.processedCount,
         matchedCount: page.matches.length,
         priceCandidates: pending.filter((match) => match.needsPriceSync).length,
@@ -285,6 +290,10 @@ async function executeMarelviSync(): Promise<MarelviSyncResult> {
           batches: batchDetails,
           unmatchedLocationSkuCount,
           identityMismatchCount,
+          // JSON details stay in the dedicated database. Aggregate HTTP/log summaries stay unchanged.
+          identityIssues: identityIssues.map((issue) => ({...issue})),
+          identityIssuesCaptured: identityIssues.length,
+          shopifyStartCursor: state.shopifyCursor,
           stockSkipped,
           zeroPriceSkus: Array.from(zeroPriceSkus),
           ambiguousSkus: ambiguousSkus.slice(0, 200),
@@ -314,7 +323,6 @@ async function executeMarelviSync(): Promise<MarelviSyncResult> {
       unmatchedLocationSkuCount,
       identityMismatchCount,
       cycleComplete,
-      unmatchedSkus: [],
       ambiguousSkus: ambiguousSkus.slice(0, 50),
       zeroPriceSkus: Array.from(zeroPriceSkus).slice(0, 50),
     };

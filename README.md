@@ -50,3 +50,9 @@ Production activation on 2026-12-13: the merchant selected **Bucharest** and `MA
 npm test
 npm run build
 ```
+
+## Private identity diagnostics
+
+From 16 December 2026, completed sync runs persist omitted identities in the existing dedicated database, under MarelviSyncRun.details.identityIssues. Records distinguish missing_from_validated_feed from ean_mismatch and include SKU, Shopify variant/product IDs, title and both observed EANs where available. Missing from the validated feed does not prove that the supplier removed an item: quarantined entries require separate verification.
+
+Run and batch start/end cursors are retained for reproducible inspection. No new endpoint is introduced, and identities are not added to HTTP responses or runtime summaries. The misleading unmatchedSkus empty response placeholder is omitted. Matching, quarantine, price, stock and warning rules are unchanged. Existing historical counts cannot reconstruct identity lists that were never saved.

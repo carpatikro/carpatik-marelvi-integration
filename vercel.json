@@ -16,5 +16,10 @@
       "path": "/api/cron/marelvi-sync",
       "schedule": "0 22 5 11 *"
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "fix/persist-marelvi-identity-issues": false
+    }
+  }
 }
