@@ -19,7 +19,8 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "fix/persist-marelvi-identity-issues": false
+      "fix/persist-marelvi-identity-issues": false,
+      "feat/hub-manual-controls": false
     }
   }
 }
